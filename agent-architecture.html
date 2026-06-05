@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 技术架构拆解 — Hermes Agent & OpenClaw & Claude Code</title>
+<style>
+  :root {
+    --navy: #003a5c;
+    --dark: #0a1f33;
+    --accent: #003a5c;
+    --accent-light: #0070b8;
+    --accent-bg: #f0f5f9;
+    --gold: #8b6914;
+    --gold-bg: #faf6ed;
+    --red: #a3261b;
+    --red-bg: #faf0ee;
+    --green: #1a6b3c;
+    --green-bg: #eef7f1;
+    --gray-50: #fafafa;
+    --gray-100: #f4f4f5;
+    --gray-200: #e4e4e7;
+    --gray-400: #a1a1aa;
+    --gray-600: #52525b;
+    --gray-800: #27272a;
+    --text: #18181b;
+    --border: #d4d4d8;
+    --serif: Georgia, "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: var(--sans);
+    color: var(--text);
+    background: #fff;
+    line-height: 1.75;
+    font-size: 14.5px;
+  }
+
+  .cover {
+    min-height: 100vh;
+    background: #fff;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 100px 10%;
+    position: relative;
+    border-bottom: 6px solid var(--navy);
+  }
+  .cover::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 8px;
+    height: 100%;
+    background: var(--navy);
+  }
+  .cover-label {
+    font-family: var(--sans);
+    font-size: 12px;
+    letter-spacing: 5px;
+    text-transform: uppercase;
+    color: var(--accent-light);
+    margin-bottom: 40px;
+    font-weight: 600;
+  }
+  .cover h1 {
+    font-family: var(--serif);
+    font-size: clamp(32px, 4.5vw, 54px);
+    font-weight: 700;
+    line-height: 1.2;
+    margin-bottom: 20px;
+    max-width: 780px;
+    color: var(--navy);
+  }
+  .cover h1 span { color: var(--accent-light); }
+  .cover-sub {
+    font-size: 17px;
+    color: var(--gray-600);
+    max-width: 680px;
+    line-height: 1.65;
+    margin-bottom: 56px;
+    font-family: var(--serif);
+  }
+  .cover-meta {
+    display: flex;
+    gap: 48px;
+    font-size: 13px;
+    color: var(--gray-400);
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+  }
+  .cover-meta strong { color: var(--gray-800); }
+
+  .page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 72px 48px;
+  }
+  .page + .page { padding-top: 0; }
+
+  .section-num {
+    font-size: 11px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: var(--gray-400);
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .section-title {
+    font-family: var(--serif);
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--navy);
+    margin-bottom: 10px;
+    line-height: 1.3;
+    padding-bottom: 16px;
+    border-bottom: 2px solid var(--navy);
+  }
+  .section-lead {
+    font-size: 15px;
+    color: var(--gray-600);
+    max-width: 720px;
+    margin-top: 20px;
+    margin-bottom: 40px;
+    line-height: 1.75;
+    font-style: italic;
+  }
+
+  .takeaway {
+    background: var(--gray-50);
+    border-top: 3px solid var(--navy);
+    padding: 20px 24px;
+    margin: 28px 0;
+    border-radius: 0;
+  }
+  .takeaway-label {
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--navy);
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .takeaway p, .takeaway ul {
+    font-size: 14px;
+    color: var(--text);
+    font-weight: 400;
+    line-height: 1.75;
+  }
+  .takeaway p strong { font-weight: 700; }
+  .takeaway ul { padding-left: 20px; }
+  .takeaway li { margin-bottom: 6px; }
+
+  .takeaway.warning, .takeaway.warn {
+    background: var(--gold-bg);
+    border-top-color: var(--gold);
+  }
+  .takeaway.warning .takeaway-label, .takeaway.warn .takeaway-label { color: var(--gold); }
+
+  .takeaway.success {
+    background: var(--green-bg);
+    border-top-color: var(--green);
+  }
+  .takeaway.success .takeaway-label { color: var(--green); }
+
+  .takeaway.danger {
+    background: var(--red-bg);
+    border-top-color: var(--red);
+  }
+  .takeaway.danger .takeaway-label { color: var(--red); }
+
+  .takeaway.redacted {
+    background: #f5f0fa;
+    border-top-color: #7c3aed;
+  }
+  .takeaway.redacted .takeaway-label { color: #7c3aed; }
+  .takeaway.redacted .redacted-text {
+    color: #7c3aed;
+    font-weight: 600;
+    font-style: italic;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 13px;
+  }
+  thead th {
+    background: var(--gray-100);
+    color: var(--text);
+    padding: 10px 14px;
+    text-align: left;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    border-bottom: 2px solid var(--navy);
+  }
+  tbody td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--gray-200);
+    vertical-align: top;
+    line-height: 1.6;
+  }
+  tbody tr:hover { background: var(--gray-50); }
+
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 0;
+    margin: 24px 0;
+    border: 1px solid var(--border);
+  }
+  .compare-card {
+    border: none;
+    border-right: 1px solid var(--border);
+    border-radius: 0;
+    overflow: hidden;
+  }
+  .compare-card:last-child { border-right: none; }
+  .compare-header {
+    padding: 12px 18px;
+    font-weight: 700;
+    font-size: 13px;
+    color: #fff;
+    background: var(--navy) !important;
+    letter-spacing: 0.3px;
+  }
+  .compare-body {
+    padding: 18px;
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .compare-body li {
+    margin-bottom: 6px;
+    list-style: none;
+    padding-left: 14px;
+    position: relative;
+  }
+  .compare-body li::before {
+    content: '·';
+    position: absolute;
+    left: 0;
+    color: var(--navy);
+    font-weight: 700;
+    font-size: 18px;
+    line-height: 1.3;
+  }
+
+  .divider {
+    height: 2px;
+    background: var(--navy);
+    margin: 56px 0;
+    max-width: 120px;
+  }
+
+  h3 {
+    font-family: var(--serif);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--navy);
+    margin: 36px 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--gray-200);
+  }
+  h4 {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    margin: 22px 0 10px;
+  }
+  p { margin-bottom: 14px; }
+
+  .footnotes {
+    margin-top: 40px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--gray-600);
+    line-height: 1.8;
+  }
+  .footnotes h3 {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--navy);
+    margin-bottom: 10px;
+  }
+  .footnotes a { color: var(--accent-light); }
+
+  .exec-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 1px;
+    margin: 28px 0 40px;
+    background: var(--border);
+    border: 1px solid var(--border);
+  }
+  .exec-card {
+    background: #fff;
+    padding: 24px 20px;
+    text-align: left;
+  }
+  .exec-card .label {
+    font-size: 12px;
+    color: var(--gray-400);
+    line-height: 1.5;
+    margin-bottom: 8px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .exec-card .desc {
+    font-size: 13px;
+    color: var(--text);
+    line-height: 1.65;
+  }
+
+  .spectrum {
+    display: flex;
+    align-items: stretch;
+    margin: 24px 0;
+    border: 1px solid var(--border);
+  }
+  .spectrum-item {
+    flex: 1;
+    padding: 18px;
+    text-align: center;
+    border-right: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .spectrum-item:last-child { border-right: none; }
+  .spectrum-item .name {
+    font-weight: 700;
+    color: var(--navy);
+    margin-bottom: 4px;
+  }
+  .spectrum-item .detail {
+    color: var(--gray-600);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.6;
+    letter-spacing: 0.5px;
+  }
+  .badge.high { background: var(--green-bg); color: var(--green); }
+  .badge.medium { background: var(--gold-bg); color: var(--gold); }
+  .badge.low { background: var(--red-bg); color: var(--red); }
+
+  .figure {
+    margin: 28px 0;
+    text-align: center;
+  }
+  .figure img {
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--gray-200);
+    border-radius: 4px;
+  }
+  .figure-caption {
+    font-size: 12px;
+    color: var(--gray-400);
+    margin-top: 8px;
+    font-style: italic;
+  }
+
+  @media (max-width: 768px) {
+    .page { padding: 48px 20px; }
+    .cover { padding: 60px 6%; }
+    .compare-grid { grid-template-columns: 1fr; }
+    .exec-grid { grid-template-columns: 1fr 1fr; }
+    .spectrum { flex-direction: column; }
+  }
+
+  @media print {
+    body { font-size: 11pt; line-height: 1.6; }
+    .cover {
+      min-height: auto;
+      padding: 60px 48px;
+      page-break-after: always;
+    }
+    .cover::before { display: none; }
+    .page {
+      padding: 36px 0;
+      max-width: 100%;
+    }
+    .page + .page { padding-top: 0; }
+    .section-title { page-break-after: avoid; }
+    h3, h4 { page-break-after: avoid; }
+    .takeaway, .compare-grid, table, .figure {
+      page-break-inside: avoid;
+    }
+    .figure img { max-width: 100%; }
+    .compare-grid { grid-template-columns: repeat(3, 1fr); }
+    .exec-grid { grid-template-columns: repeat(5, 1fr); }
+    .takeaway { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .takeaway.redacted { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .takeaway.success { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .compare-header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    thead th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .divider { margin: 32px 0; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════ Cover ══════════ -->
+<div class="cover">
+  <div class="cover-label">Technology Architecture Deep-Dive</div>
+  <h1>Agent 技术架构拆解<br><span>Hermes Agent & OpenClaw & Claude Code</span></h1>
+  <p class="cover-sub">三家表面都叫 Agent，但做的是完全不同的事——OpenClaw 做操作系统，Hermes 做训练飞轮，Claude Code 做开发者工具后转型平台。本报告从五个关键架构层逐一拆解三者的设计取舍与背后逻辑。</p>
+</div>
+
+<!-- ══════════ Executive Summary ══════════ -->
+<div class="page">
+  <div class="section-num">Executive Summary</div>
+  <div class="section-title">这篇报告在回答什么</div>
+  <p class="section-lead">三家表面都叫 Agent，但做的是完全不同的事。下面每一层的架构差异都是这三个商业判断的自然展开。</p>
+
+  <div class="exec-grid">
+    <div class="exec-card">
+      <div class="label">入口层</div>
+      <div class="desc">OpenClaw 把入口做成了调度中枢（Gateway），因为它要跨渠道常驻运行；Hermes 和 Claude Code 入口层都很轻，因为一个聚焦训练、一个聚焦开发者终端</div>
+    </div>
+    <div class="exec-card">
+      <div class="label">Core Runtime</div>
+      <div class="desc">三家底层都是 ReAct 循环变体，分歧在于循环服务什么目标：Openclaw 循环极简；Hermes 循环自研上万行、服务训练数据生产；Claude Code 循环做成流式状态机</div>
+    </div>
+    <div class="exec-card">
+      <div class="label">Harness</div>
+      <div class="desc">2026 年最重要的行业发现：同一个模型只换 harness，性能可以翻倍（ETH Zurich 42%→78%）。harness 不是实现细节，是和模型选择平级的独立变量</div>
+    </div>
+    <div class="exec-card">
+      <div class="label">记忆</div>
+      <div class="desc">Openclaw 先宽松写入、价值判断推迟；Hermes 把长期价值放在 Skill 不在 Memory；Claude Code 索引常驻+正文按需加载+6 级渐进压缩</div>
+    </div>
+    <div class="exec-card">
+      <div class="label">Skill 生态</div>
+      <div class="desc">Openclaw 靠社区众包（ClawHub 数万 skill），Hermes 靠 agent 自进化（执行中自动沉淀方法），Claude Code 靠协议连接（MCP）</div>
+    </div>
+  </div>
+
+  <div class="takeaway redacted">
+    <div class="takeaway-label">对公司的启示</div>
+    <p class="redacted-text">XXXXX（脱敏处理不做展现）</p>
+  </div>
+</div>
+
+<!-- ══════════ 架构总览 ══════════ -->
+<div class="page">
+  <div class="section-num">Section 00</div>
+  <div class="section-title">三者 Agent 架构总览</div>
+
+  <h3>不同产品的不同基因、Belief、Target Use Case，决定了三条不同的 Agent 路线</h3>
+
+  <p>OpenClaw、Hermes Agent、Claude Code 表面上都在做 Agent：都能理解任务、调用工具、连续执行，看起来都是让 AI 替人做事。但实际上，三家公司各自的背景、能力重心，以及对 Agent 未来形态的判断与 Belief 都不一样，这些差异才真正决定了后面每一层架构选择的方向。</p>
+
+  <div class="compare-grid">
+    <div class="compare-card">
+      <div class="compare-header">OpenClaw — 平台</div>
+      <div class="compare-body">
+        <ul>
+          <li>创始人 Peter Steinberger 做了十几年开发者工具（PSPDFKit），对分发和平台有很深的理解</li>
+          <li>对 Agent 的长期判断：personal agent 会逐步变成用户的 operating system，将常驻运行、跨渠道触达、主动替用户处理事务</li>
+          <li>从一开始就不是在做一个单点 AI 助手，而是在做一个承载 Agent 持续运行的平台</li>
+          <li>模型能力可以借外部的，真正要自己掌握的是入口、渠道覆盖和生态</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Hermes Agent — 训练飞轮</div>
+      <div class="compare-body">
+        <ul>
+          <li>出自 Nous Research，一家长期专注开源模型与后训练的公司</li>
+          <li>Agent 不只是服务用户，也在持续生成下一轮模型所需的数据</li>
+          <li>每次运行过程中的思考、调用、结果和反馈，都应该尽可能沉淀下来，回流到后续训练里</li>
+          <li>产品和训练不是两条线，而是一套飞轮</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Claude Code — 安全边界内的极致体验</div>
+      <div class="compare-body">
+        <ul>
+          <li>出自 Anthropic，一家从创立就把 AI 安全写进使命的公司</li>
+          <li>出发点是在 human-in-the-loop 和权限边界始终存在的前提下，怎么让开发者愿意把越来越多的工作交给 AI</li>
+          <li>高风险操作要可控、关键步骤要能确认；但在这个边界之内，又要尽量把体验做快、把工具做顺、把等待时间降到最低</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <p>本篇报告真正想回答的，基于不同产品 Belief 与 use case，他们各自的 agent 架构的重心是什么、以及关键模块具体是如何设计的。</p>
+
+  <div class="figure">
+    <img src="images/page2_img1_2818x1452.png" alt="三家 Agent 架构总览对比">
+    <div class="figure-caption">Exhibit：OpenClaw / Hermes Agent / Claude Code 架构总览对比</div>
+  </div>
+
+  <h3>在统一框架下看三家 Agent 的架构重心</h3>
+
+  <p>为了更清楚地看后面的差异，可以先用一个统一的框架来理解 Agent 架构。</p>
+
+  <p>从最基础的角度看，Agent 架构讨论的，本质上是系统怎样把一项任务从开始一路处理到结束。通常可以先从五个最关键的部分来理解：</p>
+
+  <table>
+    <thead>
+      <tr><th>架构层</th><th>职责</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>入口层</strong></td><td>任务从哪里来，系统如何识别输入、完成归一化，并决定交给哪个 Agent 或流程处理</td></tr>
+      <tr><td><strong>核心运行层（Runtime）</strong></td><td>任务在系统内部如何一步步往下推进，模型怎样思考、何时调用工具、何时结束或进入下一轮</td></tr>
+      <tr><td><strong>Harness 层</strong></td><td>包裹在模型外面的规则、工具编排、错误恢复与状态管理，是决定 agent 表现的独立变量</td></tr>
+      <tr><td><strong>工具执行层</strong></td><td>系统真正能做哪些事，以及这些动作在什么环境里执行、受什么限制</td></tr>
+      <tr><td><strong>基础能力层</strong></td><td>为 Agent 提供持续能力基础，主要包括记忆、技能和模型能力</td></tr>
+      <tr><td><strong>上下文与记忆层</strong></td><td>决定过去的信息如何进入当前判断</td></tr>
+      <tr><td><strong>工具 / Skill 层</strong></td><td>决定系统能做什么，以及能力如何继续扩展</td></tr>
+      <tr><td><strong>模型层</strong></td><td>系统依赖哪些模型，以及这些模型分别承担什么角色</td></tr>
+    </tbody>
+  </table>
+
+  <p>有了这个共同的框架，再回头看三家 agent 产品，差异就会更清楚。大家的架构逻辑整体一致，但是差异主要体现在架构重心如何分布，以及哪一部分承担了更多职责：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>OpenClaw</strong> 的架构重心集中在调度编排层：三家中唯一拥有独立 Gateway，接入+调度中枢做得最重</li>
+    <li><strong>Hermes</strong> 的架构重心集中在基础能力层：记忆与技能沉淀不是辅助模块，而是它长期进化的核心资产</li>
+    <li><strong>Claude Code</strong> 的架构重心在核心运行层和工具执行层：流式并发、权限管线和上下文管理决定了它的体验上限</li>
+  </ul>
+
+  <h3>架构拆解</h3>
+  <p>下文主要聚焦几层最能体现 Agent 能力边界与架构取舍的关键部分：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>Entry / Surface 入口层</strong> —— 任务从哪里来，怎么进入系统</li>
+    <li><strong>Core Runtime 核心运行层</strong> —— 一轮任务在系统里怎么被一步步推进</li>
+    <li><strong>Harness 层</strong> —— 包裹在模型外面的规则、工具编排、错误恢复与状态管理，是决定 agent 表现的独立变量</li>
+    <li><strong>能力支撑：Context / Memory 上下文与记忆层</strong> —— 过去的信息怎么进入当前推理</li>
+    <li><strong>能力支撑：Skill 生态</strong> —— Agent 的能力从哪里来，怎么继续扩展</li>
+  </ul>
+</div>
+
+<!-- ══════════ 1. Entry Layer ══════════ -->
+<div class="page">
+  <div class="section-num">Section 01</div>
+  <div class="section-title">Entry / Surface 入口层</div>
+  <p class="section-lead">入口层是 agent 和外部世界的接触面，负责把外部世界的请求转换成 Agent 可以处理的内部任务。</p>
+
+  <h3>这一层负责什么？</h3>
+  <p>具体任务包括：1）承接不同来源的输入，如 CLI 命令、API 调用、定时任务等；2）完成身份识别与权限校验；3）将原始输入归一化为 Agent 可消费的内部格式；4）完成路由与分发，决定请求进入哪个 agent、session 或 workflow；5）承担第一层安全检查和入口控制。</p>
+
+  <h3>三家分别怎么做？关键分歧是什么？</h3>
+  <p>三者都需要入口层，但承担的职责并不一样：OpenClaw 重接入与调度，Hermes 重统一 runtime，Claude Code 重开发环境内闭环。</p>
+
+  <div class="figure" style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+    <img src="images/page2_img2_932x976.png" alt="OpenClaw 入口层" style="max-width:32%; border:1px solid var(--gray-200); border-radius:4px;">
+    <img src="images/page2_img3_926x968.png" alt="Hermes Agent 入口层" style="max-width:32%; border:1px solid var(--gray-200); border-radius:4px;">
+    <img src="images/page2_img4_928x970.png" alt="Claude Code 入口层" style="max-width:32%; border:1px solid var(--gray-200); border-radius:4px;">
+  </div>
+
+  <div class="compare-grid">
+    <div class="compare-card">
+      <div class="compare-header">OpenClaw — 常驻 Agent，广接入与强调度</div>
+      <div class="compare-body">
+        <ul>
+          <li>10+ 聊天平台（WhatsApp、Telegram、Slack、Discord、Signal）</li>
+          <li>原生客户端（macOS/Swift、iOS、Android、Web）</li>
+          <li>后台常驻 24h（launchd / systemd）</li>
+          <li>WebSocket v3 实时双向协议</li>
+          <li>Gateway Normalize：统一各平台消息格式</li>
+          <li>Heartbeat 主动触发 + Cron 定时任务</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Hermes — 入口层轻量，核心在统一 runtime</div>
+      <div class="compare-body">
+        <ul>
+          <li>CLI / TUI、IM 聊天平台（15+）、ACP / IDE</li>
+          <li>REST API / Library（Python 和 import）</li>
+          <li>Batch Runner（批量执行）</li>
+          <li>无独立调度层，入口直连 runtime</li>
+          <li>复用 OpenAI 格式的内部协议</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Claude Code — 深嵌开发环境，入口精简</div>
+      <div class="compare-body">
+        <ul>
+          <li>CLI 终端（主交互 + 自动化）</li>
+          <li>IDE 插件（VS Code、JetBrains）</li>
+          <li>Desktop / Web（Mac、Win、claude.ai）</li>
+          <li>QueryEngine SDK（编程式调用）</li>
+          <li>Prompt 组装：CLAUDE.md + Auto Memory</li>
+          <li>无独立调度层，专注开发者全链路</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h3>【Deep-dive】OpenClaw 入口层为何演化为 Gateway 调度中枢</h3>
+
+  <p>之所以单独展开 OpenClaw，是因为它把更多复杂性前置到了入口层，最能体现入口层从「接入层」演化为「接入+调度中枢」的过程。</p>
+
+  <p>OpenClaw 将接入适配、格式归一、路由分发、状态同步和主动触发集中到 Gateway，入口层因此从接入面升级为调度中枢。</p>
+
+  <h4>处理链路示例：一条 Telegram 语音消息</h4>
+  <div class="figure">
+    <img src="images/page3_img2_660x364.png" alt="Telegram 语音消息处理链路">
+    <div class="figure-caption">一条 Telegram 语音消息到达 Agent 的路径</div>
+  </div>
+  <p>用户发语音 → 适配器接住，转文本，提取 ID → 归一化 → 翻译成统一格式，Agent 不知道消息从哪来 → 路由 → 按意图分发：日程→日程 Agent，代码→编程 Agent → 鉴权 → 验身份、查权限、加载插件 → Agent 推理循环 — 拿到干净的标准消息，不知道来自哪个平台。另外：Heartbeat 每 30 分钟自检；Cron 定时触发 — 不需用户开口。</p>
+
+  <h4>设计优势</h4>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>更容易接入新平台</strong>：新增平台只需补适配器，把消息转成统一格式，Agent 主体基本不用改动</li>
+    <li><strong>更容易分离渠道复杂性，开发成本更低</strong>：Agent 开发者、skill 开发者只需处理用户意图，不必关心消息来自 Telegram、Slack 还是别的平台</li>
+    <li><strong>更适合支持主动运行</strong>：有独立调度层后，Agent 不只是在收到消息后响应，还能靠 Heartbeat 和 Cron 持续检查状态、主动推进任务</li>
+  </ul>
+
+  <h4>挑战和局限</h4>
+  <p>平台特性会被削弱。统一抽象更容易保留通用能力，但像 thread、emoji reaction、inline keyboard 这类平台特有能力很难完整保留。</p>
+
+  <div class="takeaway">
+    <div class="takeaway-label">洞察</div>
+    <p>入口层是否做重，本质上取决于 Agent 是否同时面对多输入来源、复杂触发机制、跨入口状态延续，以及高风险动作执行。具体看四点：</p>
+    <ul>
+      <li><strong>输入越异构</strong>，越需要有接入适配机制，如 gateway / adapter / normalization</li>
+      <li><strong>触发机制越复杂</strong>，越需要有事件与调度机制，如 event system / scheduler / heartbeat / queue</li>
+      <li><strong>风险要求越高</strong>，越需要有权限与隔离机制，如 permission pipeline / sandbox / approval</li>
+      <li><strong>状态延续和多入口一致性要求越强</strong>，越需要统一运行机制，如 session / identity / shared runtime</li>
+    </ul>
+  </div>
+
+  <div class="takeaway redacted">
+    <div class="takeaway-label">对公司的启示</div>
+    <p class="redacted-text">XXXXX（脱敏处理不做展现）</p>
+  </div>
+</div>
+
+<!-- ══════════ 2. Core Runtime ══════════ -->
+<div class="page">
+  <div class="section-num">Section 02</div>
+  <div class="section-title">Core Runtime 核心运行层</div>
+
+  <h3>这一层负责什么？</h3>
+  <p>Core Runtime 决定了 Agent 一轮任务是怎么跑起来的。收到输入后，模型是先想一步再做一步，还是边生成边执行；工具什么时候调用；结果怎么接回上下文；这一轮结束后要不要继续下一轮——这些都由 Runtime 决定。</p>
+  <p>三家底层都建立在同一个基本模式上：想一步，做一步，再进入下一步——也就是典型的 ReAct 循环。但同样是这个基本模式，不同产品因为目标不同，最终把复杂性放在了不同位置。</p>
+
+  <h3>三家分别怎么做？关键分歧是什么？</h3>
+  <p>Openclaw 做的是平台，核心循环本身不是主要竞争力。它直接沿用了现成开源框架，把精力放在渠道接入、Gateway 和上层编排上。Hermes Agent 希望把 Agent 的运行过程沉淀成后续训练数据：每一步想了什么、做了什么、结果如何，都要尽量结构化地记下来。现成框架给不了这种粒度的控制，所以自己重写了整套主循环。Claude Code 做的是开发者工具，最重要的是尽量减少用户等待时间。它的做法是边生成边执行，不等整轮输出结束再进入下一步。</p>
+
+  <div class="figure" style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
+    <div style="flex:1; min-width:280px; text-align:center;">
+      <img src="images/page3_img3_1002x372.png" alt="OpenClaw Pi Framework 循环" style="max-width:100%; border:1px solid var(--gray-200); border-radius:4px;">
+      <div class="figure-caption">OpenClaw：Pi Framework 循环 + Gateway 编排</div>
+    </div>
+    <div style="flex:1; min-width:280px; text-align:center;">
+      <img src="images/page3_img4_1600x689.png" alt="Hermes 主循环" style="max-width:100%; border:1px solid var(--gray-200); border-radius:4px;">
+      <div class="figure-caption">Hermes：完全自研主循环，阻塞式 Multi-Agent</div>
+    </div>
+    <div style="flex:1; min-width:280px; text-align:center;">
+      <img src="images/page3_img5_1600x627.png" alt="Claude Code 流式状态机" style="max-width:100%; border:1px solid var(--gray-200); border-radius:4px;">
+      <div class="figure-caption">Claude Code：流式状态机，异步 Multi-Agent</div>
+    </div>
+  </div>
+
+  <div class="compare-grid">
+    <div class="compare-card">
+      <div class="compare-header">OpenClaw — 核心循环沿用现成方案</div>
+      <div class="compare-body">
+        <ul>
+          <li><strong>沿用外部框架</strong>：核心 agent loop 直接沿用了创始人好友 @mariozechner 的开源框架 Pi Framework</li>
+          <li><strong>Pi 框架设计极为克制</strong>：只给模型少量工具（4个），system prompt 也控制得很短（不到 1000 token）。本质是在 bet 模型本身已经足够强</li>
+          <li><strong>把差异化放在 loop 之外</strong>：真正做重的部分是 Gateway、Heartbeat 和平台层编排；多 Agent 协作也主要发生在 Gateway 层，底层 loop 只负责单轮对话</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Hermes — 主循环完全自研，重点服务训练数据生产</div>
+      <div class="compare-body">
+        <ul>
+          <li><strong>主循环完全自研</strong>：核心主循环超过 1 万行。每一轮都严格按 Plan → Action → 下一轮推进，不做前后台交错，也不在主循环里引入并行</li>
+          <li><strong>完整保留可用于训练的数据</strong>：每一步决策都以结构化形式沉淀。这些数据会回流到后续训练</li>
+          <li><strong>Multi-Agent 仍服从主循环</strong>：子 Agent 之间可以并行，但主 Agent 本身是阻塞式的，要等所有结果收齐，主循环才继续往前走</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Claude Code — 流式推进，减少等待时间</div>
+      <div class="compare-body">
+        <ul>
+          <li><strong>主循环流式推进</strong>：runtime 更像一个流式状态机，边生成边推进。一旦识别到完整的 tool_use，就立刻触发工具</li>
+          <li><strong>真正优化的是等待时间</strong>：能提前执行的工具就提前执行，能边生成边调用的就不等整段走完</li>
+          <li><strong>Multi-Agent 是完全独立进程</strong>：主 Agent 和子 Agent 通过异步消息通信，互不阻塞</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <p>为了把这一层的分歧看得更具体，下面挑两条最有代表性的路线进一步展开：一条是 Hermes 如何把运行过程变成可训练数据，另一条是 Claude Code 如何用流式执行换取更短的等待时间：</p>
+
+  <h3>【Deep-dive】Hermes Agent 具体记录哪些执行过程？</h3>
+  <p><strong>记录颗粒度</strong>：Hermes 把 Agent 每一轮的运行过程都以结构化格式（JSONL）完整记下来：模型的思考过程放在 &lt;think&gt; 标签里，调用了哪个工具记在 &lt;tool_call&gt; 里，工具返回了什么记在 &lt;tool_response&gt; 里。成功和失败的运行分开存，全都保留。这些记录可以直接导入 HuggingFace 做训练。</p>
+  <p><strong>对后训练的意义</strong>：一般的训练数据只告诉模型最终做对了没，但 Hermes 记录的粒度可以让训练看到每一步是怎么想的、为什么选了这个工具、工具反馈了什么。这是做 RL（强化学习）的基础：不只是奖励最终结果，而是能评估中间每一步决策的好坏。这也解释了为什么 Hermes 的循环必须严格串行：如果 Plan 和 Action 混在一起并发执行，这条决策链就没法干净地拆开来做训练。</p>
+
+  <h3>【Deep-dive】Claude Code 的流式执行</h3>
+
+  <h4>边想边做具体怎么实现？</h4>
+  <p>一般的 Agent 流程是：模型先把一整轮回复生成完 → 框架再解析里面的工具调用 → 执行 → 再把结果喂回去。Claude Code 不等整轮结束。模型的回复是流式返回的，Claude Code 只要识别到其中一段已经构成了完整的工具调用，就会立刻开始执行；与此同时，模型还可以继续生成后面的内容。直接效果：用户在终端前等待的时间会明显缩短。</p>
+
+  <h4>难点在哪？</h4>
+  <p><strong>状态管理</strong>：模型还在继续输出，前面的工具可能已经跑完了，也可能失败了，也可能在等用户确认，后面还可能继续冒出新的工具调用。Claude Code 的做法是在代码里穷举所有可能出现的情况并给出逐一处理的规范。与其说这是一个循环，不如说是一张状态转移表。</p>
+  <p><strong>缓存</strong>：Claude Code 每次请求模型时，会尽量让前半段内容和上一轮完全一样，这样服务端可以跳过已处理的部分，直接从新内容开始算。为此，系统提示、工具列表、对话历史的拼装顺序必须完全固定，上下文需要压缩时也要优先保住已被缓存的前缀。Claude Code 为此单独做了一套上下文管理子系统，不是事后加的优化，而是和 runtime 一起设计的。</p>
+
+  <h4>代码泄露后壁垒还在吗？</h4>
+  <p>Claude Code 源码已经泄露，流式并发的模式也在被同类产品采用，架构层面没有秘密可言。真正的差异在更底层：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li>缓存优化深度依赖 Anthropic 自家的 API 能力。拿同样的代码接别家模型，这部分收益不一定能一样收割</li>
+    <li>状态机的调优和模型表现深度耦合。代码可以复制，但框架和模型之间的配合关系，每家得自己摸索</li>
+    <li>收益大小取决于模型本身的速度。如果模型本身已经很快，延迟收益会缩小，但复杂度的代价还在</li>
+  </ul>
+
+  <div class="takeaway">
+    <div class="takeaway-label">洞察</div>
+    <p>同样是 ReAct 循环，三家的差异关键在于 runtime 优先服务什么目标。OpenClaw 的 runtime 主要为平台编排让路，因此核心循环本身保持克制；Hermes 的 runtime 首先服务可训练性，所以强调结构化记录、严格串行和干净的决策链；Claude Code 的 runtime 则首先服务开发体验，因此把复杂性投入到流式执行、状态管理和缓存配合上。此外，上述讨论中的流式执行、状态管理、缓存优化等，严格来说发生在 harness 层而非 runtime 循环本身——关于 harness 作为独立变量的完整分析，见下文 §3。</p>
+  </div>
+
+  <div class="takeaway redacted">
+    <div class="takeaway-label">对公司的启示</div>
+    <p class="redacted-text">XXXXX（脱敏处理不做展现）</p>
+  </div>
+</div>
+
+<!-- ══════════ 3. Harness ══════════ -->
+<div class="page">
+  <div class="section-num">Section 03</div>
+  <div class="section-title">Harness</div>
+  <p class="section-lead">前面的 Core Runtime 讨论了 agent 的基本循环（想→做→看→下一步），但在循环之外，还有一层同样决定最终效果的东西——Harness。</p>
+
+  <h3>什么是 Harness？为什么要单独讲？</h3>
+  <p>Harness 是包裹在模型外面的那套系统：规则、工具编排、上下文拼装、错误恢复、状态管理、缓存策略。它不改变模型权重，不调温度参数，但直接决定了同一个模型能发挥出多少能力。</p>
+  <p>Anthropic 从 2024 年底到 2026 年连发四篇工程博客逐步定义了这个概念：</p>
+  <table>
+    <thead>
+      <tr><th>时间</th><th>文章</th><th>核心观点</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>2024.12</td><td>《Building effective agents》</td><td>首次区分 workflow 和 agent，提出 harness 的基本组成</td></tr>
+      <tr><td>2025.11</td><td>《Effective harnesses for long-running agents》</td><td>用 claude.ai 克隆项目实证：同一个 Opus 4.5，没有 harness 引导时反复失败，加了两段式 harness 后稳定交付 200+ 功能</td></tr>
+      <tr><td>2026.3</td><td>《Harness design for long-running application development》</td><td>发现 Sonnet 4.5 会因 context anxiety 提前收工而 Opus 4.5 不会，说明 harness 中的假设会随模型进步而过时</td></tr>
+      <tr><td>2026.4</td><td>《Scaling Managed Agents》</td><td>将 harness 正式抽象为可替换的独立层，提出 brain/hands/session 三元解耦架构</td></tr>
+    </tbody>
+  </table>
+
+  <p>这四篇博客标志着 harness 从一个实现细节变成了 Anthropic 认可的独立架构层。</p>
+
+  <h3>实证——Harness 到底能带来多大差异？</h3>
+  <p>行业在 2026 年密集验证了 harness 的独立影响力：</p>
+
+  <table>
+    <thead>
+      <tr><th>来源</th><th>实验</th><th>结果</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="badge high">ETH Zurich</span></td><td>138 种 agent 配置，同一个模型、同样的 prompt，只换 harness</td><td>性能从 <strong>42% 跳到 78%</strong></td></tr>
+      <tr><td><span class="badge high">LangChain</span></td><td>deepagents-cli 在 Terminal Bench 2.0 上只改 harness</td><td>从 <strong>Top 30 跳到 Top 5</strong>（52.8% → 66.5%）</td></tr>
+      <tr><td><span class="badge high">AutoHarness</span></td><td>小模型 + 自动生成的规则代码作为 harness</td><td>直接<strong>打败大几倍的模型裸跑</strong></td></tr>
+    </tbody>
+  </table>
+
+  <div class="takeaway success">
+    <div class="takeaway-label">核心洞察</div>
+    <p><strong>与其花更多钱用更大的模型，不如给当前模型配一套更好的 harness。</strong>这意味着 harness 不是 runtime 的附属品，而是和模型选择平级的独立变量。</p>
+  </div>
+
+  <h3>用 Harness 视角重新审视三家</h3>
+
+  <p>回到三家产品，用 harness 视角重新看一遍，格局会不一样：</p>
+
+  <p><strong>OpenClaw / Pi</strong>：Pi 官方定位就叫 "coding harness"，不叫 framework 也不叫 runtime。只有 4 个工具、不到 1000 token 的 system prompt——这是一个有意做到极薄的 harness。Peter Steinberger 和 Mario Zechner 赌的是：模型能力在快速提升，厚 harness 里的假设会不断过时（Anthropic 的博客原话也验证了这一点："harnesses encode assumptions that go stale as models improve"），所以不如保持薄，让模型自己决策。</p>
+
+  <p><strong>Hermes Agent</strong>：harness 做厚了，但厚度服务的不是用户体验，而是训练数据生产。严格串行、结构化记录都是 harness 层的设计，目的是让每一步决策可拆解、可回流训练。</p>
+
+  <p><strong>Claude Code → Claude Managed Agents</strong>：这是最值得关注的变化。Claude Code 的 harness 已经不只是"做厚"——Anthropic 把 harness 抽出来做成了平台级基础设施。2026.4.8 发布的 Claude Managed Agents 本质是一个 "meta-harness"：开发者只需定义任务、工具和护栏，Anthropic 来负责 harness 层的一切。这意味着 Anthropic 的战略不只是"做最好的 coding agent"，而是做 harness 的基础设施提供商。</p>
+
+  <h4>三家的 harness 策略光谱</h4>
+  <table>
+    <thead>
+      <tr><th></th><th>Harness 厚度</th><th>Harness 服务什么</th><th>Harness 归谁</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>OpenClaw / Pi</strong></td><td>极薄</td><td>让模型自主决策</td><td>用户/社区</td></tr>
+      <tr><td><strong>Hermes Agent</strong></td><td>中厚</td><td>训练数据生产</td><td>Agent 自身</td></tr>
+      <tr><td><strong>Claude Code / Managed Agents</strong></td><td>最厚 → 平台化</td><td>开发者体验 → 行业基础设施</td><td>Anthropic</td></tr>
+    </tbody>
+  </table>
+
+  <div class="takeaway">
+    <div class="takeaway-label">洞察</div>
+    <p>Harness 已经从实现细节变成了独立的竞争变量。2026 年的行业实证反复证明：<strong>同一个模型，换一套 harness，表现天差地别</strong>。与此同时，Anthropic 通过 Managed Agents 把 harness 平台化，正在从"卖模型"向"卖模型 + 卖 harness 基础设施"转变。这个变化在前面的 Core Runtime 分析中没有充分体现——流式执行、状态管理、缓存优化，本质上都是 harness 层的工程问题，而非 runtime 循环本身的差异。</p>
+  </div>
+
+  <div class="takeaway redacted">
+    <div class="takeaway-label">对公司的启示</div>
+    <p class="redacted-text">XXXXX（脱敏处理不做展现）</p>
+  </div>
+</div>
+
+<!-- ══════════ 4. Context / Memory ══════════ -->
+<div class="page">
+  <div class="section-num">Section 04</div>
+  <div class="section-title">能力支撑：Context / Memory</div>
+  <p class="section-lead">这里说的记忆，不是狭义的长期记忆模块，而是 Agent 管理持久记忆、检索召回、上下文压缩的整套机制。</p>
+
+  <h3>该能力核心要解决的问题是什么？</h3>
+  <p>入口层解决的是任务从哪里来，核心运行层解决的是每轮任务怎么运行，而上下文与记忆层要解决的是过去的信息，如何进入当前这次推理。主要解决三件事：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>写入</strong>：哪些信息值得从当前对话、执行过程和用户交互中被留下来</li>
+    <li><strong>召回</strong>：当前问题需要背景时，系统如何把最相关的信息重新带回上下文</li>
+    <li><strong>压缩与取舍</strong>：当对话变长、窗口逼近上限时，系统优先保留什么，压缩什么</li>
+  </ul>
+
+  <h3>三家 Agent 在这一层的分歧</h3>
+  <p>这一层的差异，表面看是在比 memory 文件、检索方式和压缩机制，往下看其实还是取决于三家产品各自服务的关系和场景。</p>
+  <p>三家 Agent 在这一层的分歧，延续的是前面不同的出发点，且差异会进一步放大：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>OpenClaw</strong> 面对的是长期在线、持续陪伴的个人助理场景。很多信息在写入当下看不清价值，但后面可能反复被用到，所以它更倾向于先尽量留下，再靠后续使用去证明哪些值得长期保留</li>
+    <li><strong>Hermes</strong> 更像一个持续执行任务、并在执行中自我进化的通用 Agent。对它来说，长期价值不主要体现在"记住更多事实"，而在于把一次次成功经验沉淀成下次可以直接复用的方法和 Skill</li>
+    <li><strong>Claude Code</strong> 的核心场景则是长时间编码协作。这里最稀缺的不是记忆容量，而是上下文窗口，所以它更关心如何让系统始终知道有哪些记忆可用，但不要让长期记忆大面积常驻，而是通过索引常驻、细节按需加载，把窗口尽量留给当前任务</li>
+  </ul>
+  <p>因此，三家虽然都在做"记忆管理"，但真正优化的重点并不一样：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>OpenClaw</strong> 优化的是：写得多以后，还能不能找得准</li>
+    <li><strong>Hermes</strong> 优化的是：怎样把一次成功经验沉淀成下次可复用的方法</li>
+    <li><strong>Claude Code</strong> 优化的是：窗口极紧时，怎样尽量不丢当前任务连续性</li>
+  </ul>
+  <p>下面具体来看看各家的做法。</p>
+
+  <div class="divider"></div>
+
+  <h3>【Deep-dive】OpenClaw 记忆管理机制——先尽量留下，再靠使用证明价值</h3>
+
+  <div class="figure">
+    <img src="images/page5_img2_1222x908.png" alt="OpenClaw 记忆整体架构">
+    <div class="figure-caption">OpenClaw 记忆管理整体架构：输入 → Context Window → 输出 + 记忆写入</div>
+  </div>
+
+  <h4>记忆策略</h4>
+  <p>OpenClaw 的 Agent 24 小时在线，可能连续跑几个月。在这种长期陪伴的场景下，信息的价值在写入时往往看不清。用户今天随口提了一句下周出差，当时什么任务都没关联，三天后让帮忙查酒店，这句话才变成关键上下文。这决定了 Openclaw 记忆策略的基本方向：<strong>写入时宽松，价值判断推迟到使用时再做</strong>。</p>
+
+  <h4>写入策略：宽进、分层、延迟筛选</h4>
+  <p>Openclaw 在写入时不做重度筛选，把信息都先留下来，在后续使用中验证哪些真的重要。按信息的稳定程度分以下三层存放：</p>
+  <table>
+    <thead>
+      <tr><th>层级</th><th>文件</th><th>内容</th><th>写入门槛</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Daily Notes</strong></td><td>memory/YYYY-MM-DD.md</td><td>按天记录的工作笔记</td><td>低</td></tr>
+      <tr><td><strong>MEMORY.md</strong></td><td>MEMORY.md</td><td>经过验证的稳定信息</td><td>中（需反复使用证明价值）</td></tr>
+      <tr><td><strong>DREAMS.md</strong></td><td>DREAMS.md</td><td>后台 Dreaming 机制整理出的结构化知识</td><td>高（由 Agent 空闲时自动生成）</td></tr>
+    </tbody>
+  </table>
+  <p>三层之间有明确的流动方向：Daily Notes 是候选池，MEMORY.md 是沉淀区，DREAMS.md 是经过后台整理的归纳产出。信息靠反复使用证明自己值得留下。</p>
+
+  <div class="figure">
+    <img src="images/page6_img1_1638x618.png" alt="OpenClaw 记忆三层流动">
+    <div class="figure-caption">Daily Notes → MEMORY.md → DREAMS.md 三层流动方向</div>
+  </div>
+
+  <h4>召回策略（三者中最强）：写入可以宽松，召回必须精准</h4>
+  <p>宽写入带来的直接问题是记忆量会持续增长，召回精度跟不上的话，积累的记忆就会变成噪音。Openclaw 在三家中花了最多的工程量在检索召回上。</p>
+  <p>召回在两个节点发生。会话开始时，最近的 Daily Notes 和 MEMORY.md 自动注入上下文，Agent 带着基本背景进入对话。用户每次提问后，Agent 再根据当前内容主动检索一轮历史记忆，按以下管线从候选中筛出最相关的几条：</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>分块索引</strong>：先把记忆切成小块</li>
+    <li><strong>双路检索</strong>：向量和关键词两条路同时搜索</li>
+    <li><strong>加权合并</strong>：70% 看向量语义相似度，30% 看关键词匹配</li>
+    <li><strong>时间衰减</strong>：指数衰减，30 天半衰期（7 天前 ~84%，30 天 50%，90 天 12.5%）</li>
+    <li><strong>MMR 去重</strong>：去掉重复结果，只返回最值得看的少数几条（Top-K 返回）</li>
+  </ul>
+
+  <h4>记忆更新汰换：Dreaming 后台整理</h4>
+  <p>Daily Notes 按天堆积，天然是碎片化的，同一件事可能散落在好几天的记录里。Dreaming 在 Agent 空闲时自动跨天扫描这些碎片，识别反复出现的内容，归纳成结构化知识写入 DREAMS.md。Dreaming 分为三个阶段，类似人做梦的过程：白天的零散经历，在睡眠中被重新整理和评分，重要的固化为长期记忆。</p>
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>Light</strong>：扫描 Daily Notes，标记模式</li>
+    <li><strong>REM</strong>（Rapid Eye Movement）：6 维度加权评分——相关性 .30、频率 .24、多样性 .15、时效性 .15、整合度 .10、稳定性 .06</li>
+    <li><strong>Deep</strong>：≥ 0.75 分的条目晋升 → MEMORY.md</li>
+  </ul>
+
+  <div class="figure">
+    <img src="images/page6_img2_1874x292.png" alt="Dreaming 三阶段">
+    <div class="figure-caption">Dreaming 三阶段（借用睡眠周期命名）：Light → REM → Deep</div>
+  </div>
+
+  <div class="divider"></div>
+
+  <h3>【Deep-dive】Hermes Agent 记忆管理机制</h3>
+
+  <div class="figure">
+    <img src="images/page7_img1_1216x910.png" alt="Hermes 记忆整体架构">
+    <div class="figure-caption">Hermes Agent 记忆管理整体架构：Prefix 冻结 + 外部记忆按需加载 + Skill 更新</div>
+  </div>
+
+  <h4>记忆策略</h4>
+  <p>Hermes 把长期进化的重心放在 Skill 自我进化上，不是 Memory。经验和能力通过 Skill 沉淀和复用，Memory 只需要承担一个有限目标：让真正稳定的信息始终低成本可用。</p>
+
+  <h4>写入策略：双层架构、内层精选、外层扩展</h4>
+  <table>
+    <thead>
+      <tr><th>层级</th><th>容量</th><th>内容</th><th>加载方式</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>内置记忆</strong></td><td>~3,575 字符硬上限</td><td>MEMORY.md（2,200 字符）+ USER.md（1,375 字符）</td><td>每次对话开始时冻结注入 Prefix，Agent 始终可见</td></tr>
+      <tr><td><strong>外部记忆</strong></td><td>无容量限制</td><td>8 种后端可选（Honcho / Mem0 / Holographic 等）</td><td>按需通过 API 加载，只在相关时才进入上下文</td></tr>
+    </tbody>
+  </table>
+  <p>两层配合的逻辑：稳定信息常驻以复用缓存，动态信息按需加载以减少无效占用。</p>
+
+  <h4>召回策略：内层全量注入、外层按需检索</h4>
+  <p>内置记忆不需要召回。3,575 字符每轮都在 prompt 里，Agent 始终能看到，没有检索、排序、遗漏的问题。写入时付出的筛选成本，在召回时全部赚回来：留下的每条都能被模型直接使用，命中率接近 100%。</p>
+  <p>外部记忆走的是另一条路。Agent 在对话中判断当前任务需要额外上下文时，主动向外部 provider 发起查询，按语义相关性检索，只把命中的内容拉进当前窗口。不相关的内容不会进入上下文，不浪费空间。</p>
+
+  <h4>【独特】记忆更新汰换：内置记忆硬替换，长期进化靠 Skill</h4>
+  <p>内置记忆的更新很直接：空间满了，新信息要进来，就删掉最不重要的旧条目。没有后台整理，没有渐进衰减，就是硬替换。3,575 字符的池子始终保持满载，内容在缓慢迭代但总量不变。</p>
+
+  <p><strong>但 Hermes 真正的长期进化不在 Memory 里，在 Skill 里：</strong></p>
+
+  <h4>Skill 自进化：经验沉淀成可复用能力</h4>
+
+  <div class="figure" style="margin: 12px 0;">
+    <img src="images/page7_img2_1112x102.png" alt="Skill 自进化流程" style="max-width:100%;">
+    <div class="figure-caption">Skill 自进化流程：做 → 提取 → 存储 → 复用 → 修订 → 循环</div>
+  </div>
+
+  <p>Hermes 的 Skill 是 markdown 文档，记录的是做事的方法。Hermes 最独特的地方是，Agent 完成一个复杂任务后会把一次成功经验整理成下次可直接复用的方法：用了什么思路、踩了什么坑、最终怎么解决的。下次遇到类似任务，Agent 会调用这份 Skill，跳过试错直接用验证过的方案。</p>
+
+  <ul style="margin-bottom:14px; padding-left:20px;">
+    <li><strong>Skill 沉淀有明确门槛</strong>：只有那些需要 5 次以上工具调用、步骤较长、后续大概率还会重复出现的任务，才会被沉淀成 Skill。目的在于把真正值得复用的方法留下来，而不是把零碎、一次性的操作都塞进技能库</li>
+    <li><strong>核心方法是「回看执行轨迹，再提炼成可复用结构」</strong>。任务完成后，系统会回看整段执行过程，并结合 DSPy 和 GEPA（ICLR 2026 Oral），从中抽取关键步骤、成功条件和可复用模式，进一步改写 Skill 的描述、调用方式和 Prompt 模板，让它在下次使用时更稳定、更高效。单次优化成本大致在 2–10 美元</li>
+    <li><strong>Skill 会迭代</strong>。同一个 Skill 被多次调用后，Agent 会根据新的执行结果更新它：补充边界情况、修正之前的判断、合并更高效的做法。用得越多，Skill 越成熟</li>
+    <li><strong>这些执行轨迹本身还可以继续变成训练数据</strong>。执行日志不只是用来复盘，也可以进一步沉淀成训练样本，供 RL 使用。换句话说，Agent 每次成功完成任务，不只是多学会一个 Skill，也可能为下一轮模型或 Agent 能力提升贡献数据</li>
+  </ul>
+
+  <h4>上下文压缩策略：单次会话太长时，分两阶段压缩，先无损后有损</h4>
+  <p><strong>Phase 1（无损占位）</strong>：遍历历史消息，将已经完成的工具调用结果替换为简短占位符（如 [tool_result truncated]）。这一阶段不调用 LLM，只做纯字符串层面的轻量处理。</p>
+  <p><strong>Phase 2（LLM 摘要）</strong>：当 Phase 1 仍不足以释放空间时，系统会把中间轮次的对话发送给 LLM 生成摘要，并用摘要替换原始对话内容。</p>
+
+  <div class="divider"></div>
+
+  <h3>【Deep-dive】Claude Code 记忆管理机制</h3>
+
+  <div class="figure">
+    <img src="images/page8_img2_1240x1104.png" alt="Claude Code 记忆整体架构">
+    <div class="figure-caption">Claude Code 记忆管理整体架构：CLAUDE.md + 记忆目录 + Auto-Dream 后台清理</div>
+  </div>
+
+  <h4>记忆策略</h4>
+  <p>Claude Code 的典型场景是开发者和 Agent 连续工作几个小时，单次会话上下文量很大。开发者习惯按任务开关会话，一个任务结束、下一个任务开新会话，跨会话的连续性需求天然就弱。这种场景对记忆的核心要求是：<strong>在有限窗口里，始终优先保障当前任务最需要的上下文</strong>。</p>
+
+  <h4>写入策略：跨会话记忆需求弱，对话 prefix 只放记忆索引，需要时再读具体内容</h4>
+  <p>Claude code 使用场景的跨会话需求弱，对应的写入较为轻量化。有三种持久写入：</p>
+  <table>
+    <thead>
+      <tr><th>类型</th><th>内容</th><th>加载方式</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>CLAUDE.md</strong></td><td>项目规则（构建命令、编码规范、架构约定），由开发者手动维护</td><td>跟代码一起存在仓库里</td></tr>
+      <tr><td><strong>Auto Memory</strong></td><td>4 种信息：用户画像、协作偏好、项目动态、外部资源位置</td><td>会话开始时只加载索引（上限 200 条），具体内容按需读取</td></tr>
+      <tr><td><strong>Auto-Dream</strong></td><td>定期扫描记忆目录，合并重复条目，修正过时内容，精简索引保持在 200 行以内。类似 Openclaw 的 Dreaming，但触发更保守，目的也不同：Openclaw 是从碎片中提炼新知识，Claude Code 的 auto-dream 是给已有记忆做去重、纠错和瘦身</td><td>后台自动，间隔 >24h 且期间有 5+ 新会话时触发</td></tr>
+    </tbody>
+  </table>
+
+  <p>上面三种写入解决的都是跨会话记忆怎么用最少 token 记准。但在一次会话里，上下文的大头是开发者正在操作的代码、文件结构、编辑器选区。如何管理这些持续膨胀的上下文对于 Claude Code 来说是比记忆管理更重要的事情。</p>
+
+  <div class="figure">
+    <img src="images/page8_img3_838x230.png" alt="Auto Memory 索引-正文分离">
+    <div class="figure-caption">Auto Memory 索引-正文分离：MEMORY.md 索引常驻，具体记忆按需才读</div>
+  </div>
+
+  <h4>召回策略：策略简单，索引常驻，最多挑五条记忆正文注入上下文</h4>
+  <p>CLAUDE.md 和 Auto Memory 的索引每次会话自动加载。当 Agent 判断需要具体记忆时，用一个独立的 Sonnet 模型扫一遍记忆文件的元数据，结合用户当前问题挑最多 5 条相关记忆注入上下文。</p>
+
+  <h4>更新汰换策略</h4>
+  <p>Claude Code 的持久记忆（Auto Memory）写入少、总量小，不需要 Openclaw 那样的多维度评分淘汰，通过 Auto-Dream 机制定期做去重、纠错、瘦身就够了。</p>
+
+  <h4>上下文压缩策略（三者中最强）：从轻到重循序渐进 6 级压缩，穷尽无损清理后才做有损压缩</h4>
+  <table>
+    <thead>
+      <tr><th>级别</th><th>触发条件</th><th>机制</th><th>消耗</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>1–3 级</td><td>每轮对话前自动运行</td><td>标记旧工具执行结果为可忽略、清理不再相关的文件内容、服务端自动截断过长历史</td><td>零额外算力</td></tr>
+      <tr><td>4 级（分水岭）</td><td>上下文空间快满时</td><td>Agent 在对话过程中一直在后台维护笔记，此时笔记直接替代早期对话</td><td>零额外 API 调用</td></tr>
+      <tr><td>5–6 级</td><td>最后手段</td><td>第 5 级只压缩最早的对话；第 6 级把全部对话浓缩成结构化摘要</td><td>需要额外算力</td></tr>
+    </tbody>
+  </table>
+  <div class="figure">
+    <img src="images/page8_img4_2800x268.png" alt="Claude Code 6级压缩策略">
+    <div class="figure-caption">Claude Code 6 级渐进压缩策略：从缓存内静默清理到完整压缩</div>
+  </div>
+
+  <p>整体：优先用不花额外算力的清理方式腾空间，实在不够再做有损压缩。压缩方向始终从旧到新，当前任务的上下文尽量完整保留。</p>
+
+  <p><strong>实际场景</strong>：开发者让 Agent 重构认证模块，连续对话 2 小时，修改了 40 个文件。前 3 级在每次 API 调用前自动运行——第 1 小时的旧工具输出被悄悄标记为可忽略（用户完全无感）。1.5 小时后 token 接近上下文窗口上限，第 4 级优先尝试：Agent 一直在后台维护的笔记直接充当摘要，零额外 API 调用。如果笔记不够完整，升级到第 6 级生成 9 段完整摘要——开发者问"为什么选 JWT 不选 session？"，Agent 仍能回答（摘要专门记录"关键技术决策"）。</p>
+
+  <div class="takeaway">
+    <div class="takeaway-label">洞察</div>
+    <p><strong>记忆管理的要义是把长期价值放在什么地方。</strong></p>
+    <ul>
+      <li><strong>OpenClaw</strong> 面对长期在线、持续陪伴的个人助理场景，因此更愿意先把候选信息留下来，再靠后续使用去证明哪些值得长期保留；对应地，它把更多工程量花在召回上</li>
+      <li><strong>Hermes</strong> 的长期价值则不主要放在事实记忆里，而是放在可复用的方法和 Skill 上，所以 Memory 被压得有限长度，真正持续进化的是 Skill</li>
+      <li><strong>Claude Code</strong> 的重点不在扩大长期记忆，而在控制长期记忆对当前窗口的侵占，因此采取索引常驻、正文按需加载，并把更多系统复杂性投入到上下文压缩上</li>
+    </ul>
+  </div>
+
+  <div class="takeaway redacted">
+    <div class="takeaway-label">对公司的启示</div>
+    <p class="redacted-text">XXXXX（脱敏处理不做展现）</p>
+  </div>
+</div>
+
+<!-- ══════════ 5. Skill 生态 ══════════ -->
+<div class="page">
+  <div class="section-num">Section 05</div>
+  <div class="section-title">能力支撑：Skill 生态</div>
+  <p class="section-lead">工具决定了 Agent 能做什么。没有工具只能聊天，有了工具才能读文件、跑命令、发消息、搜网页。</p>
+
+  <h3>三家原生内置工具有哪些？为什么这么选？</h3>
+
+  <div class="compare-grid">
+    <div class="compare-card">
+      <div class="compare-header">OpenClaw — 围绕平台能力</div>
+      <div class="compare-body">
+        <ul>
+          <li>面向通过 WhatsApp、Telegram、Discord 等渠道跟 Agent 对话的终端用户</li>
+          <li>内置工具围绕：发消息、生成图片视频、定时任务、多渠道推送</li>
+          <li>编程相关的基础操作从 Pi 框架直接拿来用</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Hermes — 55+ 工具，覆盖面最广</div>
+      <div class="compare-body">
+        <ul>
+          <li>既是产品也是训练基础设施</li>
+          <li>内置 55+ 个工具：终端、文件、浏览器、图片生成、智能家居</li>
+          <li>覆盖广是为了训练——工具种类越多，生成的训练场景就越全</li>
+          <li>能按场景把工具分组打包（toolset），不同渠道自动加载不同组合</li>
+        </ul>
+      </div>
+    </div>
+    <div class="compare-card">
+      <div class="compare-header">Claude Code — ~40 工具，权限管控</div>
+      <div class="compare-body">
+        <ul>
+          <li>面向坐在终端前的开发者</li>
+          <li>内置约 40 个工具：读代码、改代码、跑命令、搜文件</li>
+          <li>每个都有权限管控，Bash 工具会解析命令结构判断是否有风险</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <h3>怎么获得新能力？这是三家差异最大的地方</h3>
+  <p>一个 Agent 上线之后，新能力从哪来？三家给出了三个完全不同的答案：</p>
+
+  <table>
+    <thead>
+      <tr><th>产品</th><th>新能力来源</th><th>机制</th><th>核心假设</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>OpenClaw</strong></td>
+        <td>从社区来</td>
+        <td>ClawHub（clawhub.ai）上有数万个 skill——本质是 Markdown 格式的指令模板，写一份 Markdown 就能发布。另有少量 code plugin 和 MCP 协议接入</td>
+        <td>大部分 Agent 能力可以通过指令模板而不是写代码来交付，社区会源源不断贡献</td>
+      </tr>
+      <tr>
+        <td><strong>Hermes</strong></td>
+        <td>从 Agent 自己的经验来</td>
+        <td>Agent 完成复杂任务后，把过程整理成 skill 文档保存到本地。下次遇到类似的事直接复用，发现过时了自己更新。也支持开发者手动加工具</td>
+        <td>Agent 应该从自己的使用中学习积累</td>
+      </tr>
+      <tr>
+        <td><strong>Claude Code</strong></td>
+        <td>从协议连接来</td>
+        <td>不建商店，走 MCP 开放协议——任何实现了 MCP 的外部服务都能给 Claude Code 提供新工具</td>
+        <td>协议标准化后，整个行业的工具生态都可以接进来</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p><strong>三条路线的本质区别</strong>：Openclaw 认为新能力可以靠社区众包（写 Markdown 就行），Hermes 认为 Agent 应该从自己的使用中学习积累，Claude Code 认为应该通过开放协议连接已有的服务。分别对应：<strong>社区生态、自我进化、协议连接</strong>。</p>
+
+  <h3>【Deep-dive】Hermes 的 Skill 自我进化是怎么做的？</h3>
+
+  <p><strong>先说 skill 和 tool 的区别</strong>：Tool 是代码——一个 Python 函数，模型通过 function calling 调用。Skill 是文档——一份 Markdown，写的是操作步骤和注意事项，模型读完后按指引去做。</p>
+
+  <p><strong>Hermes Skill 自我进化的流程</strong>：Agent 完成一个复杂任务——比如中间调了很多次工具、踩过坑、被用户纠正过——做完后 Agent 会问要不要把流程记下来。用户同意后，Agent 整理成 Markdown 存到本地。下次遇到类似任务，Agent 先查已有的 skill 列表，有相关的就加载进来，按步骤执行。如果步骤过时了，Agent 自己改。</p>
+
+  <div class="takeaway redacted">
+    <div class="takeaway-label">对公司的启示</div>
+    <p class="redacted-text">XXXXX（脱敏处理不做展现）</p>
+  </div>
+</div>
+
+<!-- ══════════ References ══════════ -->
+<div class="page">
+  <div class="section-num">References</div>
+  <div class="section-title">参考文献</div>
+
+  <div class="footnotes">
+    <ul style="padding-left:20px;">
+      <li>Anthropic, <em>Building effective agents</em>, 2024.12</li>
+      <li>Anthropic, <em>Effective harnesses for long-running agents</em>, 2025.11</li>
+      <li>Anthropic, <em>Harness design for long-running application development</em>, 2026.3</li>
+      <li>Anthropic, <em>Scaling Managed Agents: Decoupling the brain from the hands</em>, 2026.4</li>
+      <li>从 Prompt Engineering 到 Harness Engineering：AI 协作范式的三次跃迁</li>
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>
